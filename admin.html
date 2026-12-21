@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Админ-панель</title>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1 id="greeting">Хей, </h1>
+        <div id="bakeryAddress" class="address"></div>
+    </div>
+    <a href="/logout">Выйти</a>
+</header>
+
+<form class="add-form" id="addForm">
+    <input type="text" id="pastryName" placeholder="Название выпечки (например, Круассан с миндалем)" required>
+    <select id="pastryType" required></select>
+    <button type="submit">Сохранить</button>
+</form>
+
+<table>
+    <thead>
+        <tr>
+            <th>Название</th>
+            <th>Тип</th>
+            <th>В наличии</th>
+            <th>Время поставки</th>
+            <th>Действие</th>
+        </tr>
+    </thead>
+    <tbody id="menuTable"></tbody>
+</table>
+
+<script>
+    async function loadAdminData() {
+        const res = await fetch('/api/admin/data')
+        if (!res.ok) return window.location.href = '/login'
+        const data = await res.json()
+
+        document.getElementById('greeting').textContent = `Хей, ${data.bakery.name}!`
+        document.getElementById('bakeryAddress').textContent = data.bakery.address
+
+        const typeSelect = document.getElementById('pastryType')
+        typeSelect.innerHTML = data.types.map(t => `<option value="${t.id}">${t.name}</option>`).join('')
+
+        const tbody = document.getElementById('menuTable')
+        tbody.innerHTML = data.items.map(item => `
+            <tr>
+                <td><strong>${item.name}</strong></td>
+                <td>${item.type_name}</td>
+                <td>
+                    <input type="number" class="qty-input" id="qty-${item.id}" value="${item.quantity}" min="0" max="10">
+                </td>
+                <td>
+                    <input type="time" id="time-${item.id}" value="${item.updated_at}">
+                </td>
+                <td>
+                    <button class="save-btn" onclick="updateStock(${item.id})">Сохранить</button>
+                </td>
+            </tr>
+        `).join('')
+    }
+
+    document.getElementById('addForm').addEventListener('submit', async (e) => {
+        e.preventDefault()
+        const name = document.getElementById('pastryName').value
+        const type_id = document.getElementById('pastryType').value
+
+        const res = await fetch('/api/admin/items', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, type_id })
+        })
+
+        const result = await res.json()
+        if (result.error) {
+            alert(result.error)
+        } else {
+            document.getElementById('pastryName').value = ''
+            loadAdminData()
+        }
+    })
+
+    async function updateStock(itemId) {
+        const quantity = document.getElementById(`qty-${itemId}`).value
+        const updated_at = document.getElementById(`time-${itemId}`).value
+
+        const res = await fetch(`/api/admin/items/${itemId}/update`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ quantity, updated_at })
+        })
+
+        const result = await res.json()
+        if (result.error) {
+            alert(result.error)
+        } else {
+            loadAdminData()
+        }
+    }
+
+    loadAdminData()
+</script>
+</body>
+</html>
