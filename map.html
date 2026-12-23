@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Пекарта</title>
+    <link rel="stylesheet" href="/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/routing/leaflet-routing-machine.css" />
+    <style>
+        #map { height: 560px; width: 100%; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <a href="/">На главную</a>
+    </div>
+
+    <div class="controls">
+        <input type="text" id="search-input" placeholder="Пекарня, круассан, торт..." />
+        <button id="locate-btn">Мое местоположение</button>
+        <button id="clear-route-btn" style="display: none;">Сбросить маршрут</button>
+        <span id="status-text" style="color: #555; font-size: 14px;"></span>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="/leaflet/leaflet.js"></script>
+    <script src="/routing/leaflet-routing-machine.js"></script>
+    <script>
+        const map = L.map('map').setView([59.969, 30.314], 15)
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap'
+        }).addTo(map)
+
+        let markersLayer = L.layerGroup().addTo(map)
+        let userLocation = null
+        let userMarker = null
+        let routingControl = null
+
+        const searchInput = document.getElementById('search-input')
+        const statusText = document.getElementById('status-text')
+        const locateBtn = document.getElementById('locate-btn')
+        const clearRouteBtn = document.getElementById('clear-route-btn')
+
+        function setUserLocation(lat, lng, label = 'Вы здесь') {
+            userLocation = L.latLng(lat, lng)
+            if (userMarker) {
+                userMarker.setLatLng(userLocation).setPopupContent(label)
+            } else {
+                const userIcon = L.divIcon({
+                    className: 'user-pin',
+                    html: '<div style="background:#e53e3e;width:16px;height:16px;border-radius:50%;border:3px solid white;box-shadow:0 0 6px rgba(0,0,0,0.5);"></div>',
+                    iconSize: L.point(22, 22),
+                    iconAnchor: L.point(11, 11)
+                })
+                userMarker = L.marker(userLocation, { icon: userIcon }).addTo(map).bindPopup(label)
+            }
+        }
+
+        function requestBrowserLocation() {
+            if (!navigator.geolocation) return
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    setUserLocation(pos.coords.latitude, pos.coords.longitude, 'Ваша геопозиция')
+                    map.setView(userLocation, 15)
+                },
+                () => {},
+                { enableHighAccuracy: true, timeout: 7000 }
+            )
+        }
+
+        map.on('click', (e) => {
+            setUserLocation(e.latlng.lat, e.latlng.lng, 'Точка отправления')
+        })
+
+        locateBtn.addEventListener('click', requestBrowserLocation)
+
+        window.buildRouteTo = function(destLat, destLng, bakeryName) {
+            if (!userLocation) {
+                alert('Сначала разрешите геопозицию или кликните в любое место карты, откуда нужно построить маршрут.')
+                return
+            }
+
+            if (routingControl) {
+                map.removeControl(routingControl)
+            }
+
+            routingControl = L.Routing.control({
+                waypoints: [
+                    userLocation,
+                    L.latLng(destLat, destLng)
+                ],
+                routeWhileDragging: false,
+                addWaypoints: false,
+                draggableWaypoints: false,
+                fitSelectedRoutes: true,
+                showAlternatives: false,
+                createMarker: function() { return null }
+            }).addTo(map)
+
+            clearRouteBtn.style.display = 'inline-block'
+            statusText.textContent = `Маршрут до "${bakeryName}" построен`
+            map.closePopup()
+        }
+
+        clearRouteBtn.addEventListener('click', () => {
+            if (routingControl) {
+                map.removeControl(routingControl)
+                routingControl = null
+            }
+            clearRouteBtn.style.display = 'none'
+            statusText.textContent = ''
+        })
+
+        async function searchBakeries() {
+            const query = searchInput.value.trim()
+
+            statusText.textContent = 'Поиск...'
+            const params = new URLSearchParams({ q: query })
+            const res = await fetch(`/api/map/search?${params.toString()}`)
+            const bakeries = await res.json()
+
+            markersLayer.clearLayers()
+
+            if (bakeries.length === 0) {
+                statusText.textContent = 'Ничего не найдено'
+                return
+            }
+
+            statusText.textContent = `Точек на карте: ${bakeries.length}`
+
+            bakeries.forEach(b => {
+                const itemsHtml = b.items.length > 0
+                    ? b.items.map(item => 
+                        `<li>${item.name} - <b>${item.price} ₽</b> · ${item.quantity} шт. (${item.updated_at})</li>`
+                      ).join('')
+                    : '<li>Сейчас ничего нет в наличии</li>'
+
+                const safeName = b.name.replace(/'/g, "\\'")
+                const popupContent = `
+                    <div><b>${b.name}</b></div>
+                    <div>${b.address}</div>
+                    <ul>${itemsHtml}</ul>
+                    <button onclick="buildRouteTo(${b.lat}, ${b.lng}, '${safeName}')">Построить маршрут сюда</button>
+                `
+
+                const marker = L.marker([b.lat, b.lng]).bindPopup(popupContent)
+                markersLayer.addLayer(marker)
+            })
+
+            if (!routingControl) {
+                const group = new L.featureGroup(markersLayer.getLayers())
+                map.fitBounds(group.getBounds().pad(0.15))
+            }
+        }
+
+        let searchTimeout = null
+        searchInput.addEventListener('input', () => {
+            clearTimeout(searchTimeout)
+            searchTimeout = setTimeout(searchBakeries, 300)
+        })
+
+        requestBrowserLocation()
+        searchBakeries()
+    </script>
+</body>
+</html>
