@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+    <title>Пекарта — Карта пекарен</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Oswald:wght@700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="/routing/leaflet-routing-machine.css" />
+    <style>
+        :root {
+            --blue: #19A9E8;
+            --blue-deep: #087EAD;
+            --blue-pale: #E7F7FD;
+            --red: #EF4358;
+            --red-dark: #D92D45;
+            --ink: #101820;
+            --muted: #6F8792;
+            --white: #FFFFFF;
+            --font-display: 'TT Trailers Variable', 'TT Trailers', 'Oswald', 'Arial Narrow', sans-serif;
+            --font-body: 'Golos Text', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: var(--font-body);
+            background: #EAF4EE;
+            color: var(--ink);
+        }
+
+        #map {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100dvh;
+            z-index: 1;
+        }
+
+        .top-home-btn {
+            position: fixed;
+            top: 12px;
+            left: 12px;
+            z-index: 1000;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 14px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.95);
+            color: var(--blue-deep);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+            box-shadow: 0 4px 14px rgba(16, 24, 32, 0.14);
+            backdrop-filter: blur(6px);
+        }
+        body.embedded .top-home-btn { display: none; }
+
+        .map-fabs {
+            position: fixed;
+            right: 12px;
+            bottom: calc(var(--sheet-height, 168px) + 12px);
+            z-index: 900;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            transition: bottom 0.2s ease;
+        }
+        .fab-btn {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 0;
+            background: var(--blue);
+            color: var(--white);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 4px 12px rgba(25, 169, 232, 0.42);
+            transition: transform 0.15s ease, background 0.15s ease;
+        }
+        .fab-btn:hover { background: #1298D4; }
+        .fab-btn:active { transform: scale(0.93); }
+        .fab-btn.fab-white {
+            background: var(--white);
+            color: var(--blue);
+            box-shadow: 0 4px 12px rgba(16, 24, 32, 0.16);
+        }
+        .fab-btn svg { width: 20px; height: 20px; display: block; }
+
+        .bottom-sheet {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 1000;
+            background: var(--blue);
+            border-radius: 26px 26px 0 0;
+            padding: 14px 14px max(14px, env(safe-area-inset-bottom));
+            box-shadow: 0 -6px 24px rgba(16, 24, 32, 0.16);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        body.embedded .bottom-sheet {
+            border-radius: 22px 22px 16px 16px;
+            padding: 12px 12px 12px;
+            gap: 8px;
+        }
+
+        .search-pill {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--white);
+            border-radius: 999px;
+            padding: 0 12px;
+            height: 44px;
+            box-shadow: 0 2px 10px rgba(8, 126, 173, 0.16);
+        }
+        .search-pill svg {
+            width: 19px;
+            height: 19px;
+            flex-shrink: 0;
+            color: var(--blue);
+        }
+        .search-pill input {
+            flex: 1;
+            min-width: 0;
+            border: 0;
+            outline: 0;
+            background: transparent;
+            font-family: var(--font-body);
+            font-size: 13.5px;
+            font-weight: 500;
+            color: var(--ink);
+        }
+        .search-pill input::placeholder { color: #8397A0; }
+
+        .sheet-header-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+        }
+
+        #status-text {
+            font-family: var(--font-display);
+            font-size: 20px;
+            line-height: 1.08;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+            text-transform: uppercase;
+            color: var(--white);
+            margin: 0;
+            flex: 1;
+        }
+        body.embedded #status-text {
+            font-size: 18px;
+        }
+
+        .clear-route-pill {
+            display: none;
+            align-items: center;
+            gap: 5px;
+            border: 1.5px solid rgba(255, 255, 255, 0.85);
+            background: rgba(255, 255, 255, 0.18);
+            color: var(--white);
+            border-radius: 999px;
+            padding: 6px 11px;
+            font-family: var(--font-body);
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .clear-route-pill:hover { background: rgba(255, 255, 255, 0.28); }
+
+        .bakery-picker {
+            display: flex;
+            gap: 7px;
+            overflow-x: auto;
+            padding-bottom: 2px;
+            scrollbar-width: none;
+            -webkit-overflow-scrolling: touch;
+        }
+        .bakery-picker::-webkit-scrollbar { display: none; }
+
+        .bakery-chip {
+            flex-shrink: 0;
+            border: 0;
+            background: rgba(255, 255, 255, 0.22);
+            color: var(--white);
+            border-radius: 999px;
+            padding: 7px 13px;
+            font-family: var(--font-body);
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+        }
+        .bakery-chip:hover { background: rgba(255, 255, 255, 0.34); }
+        .bakery-chip.active {
+            background: var(--white);
+            color: var(--blue-deep);
+            box-shadow: 0 2px 8px rgba(16, 24, 32, 0.15);
+        }
+
+        .leaflet-top.leaflet-left {
+            top: 10px;
+            right: 10px;
+            left: auto;
+        }
+        .leaflet-control-zoom {
+            border: 0 !important;
+            border-radius: 14px !important;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(16, 24, 32, 0.14) !important;
+        }
+        .leaflet-control-zoom a {
+            width: 34px !important;
+            height: 34px !important;
+            line-height: 34px !important;
+            color: var(--blue-deep) !important;
+            font-family: var(--font-body) !important;
+            font-weight: 700 !important;
+            border-bottom-color: #E6EFF3 !important;
+        }
+
+        .leaflet-bottom.leaflet-right {
+            bottom: var(--sheet-height, 168px);
+            opacity: 0.7;
+        }
+        
+        .leaflet-control-attribution img,
+        .leaflet-control-attribution [class*="flag"] {
+            display: none !important;
+        }
+
+        .leaflet-routing-container {
+            display: none !important;
+        }
+
+        .bakery-pin-wrap {
+            background: transparent;
+            border: 0;
+        }
+        .bakery-pin {
+            width: 34px;
+            height: 42px;
+            filter: drop-shadow(0 4px 6px rgba(16, 24, 32, 0.25));
+            transition: transform 0.16s ease;
+        }
+        .bakery-pin.active {
+            transform: scale(1.18) translateY(-3px);
+            filter: drop-shadow(0 6px 10px rgba(239, 67, 88, 0.45));
+        }
+
+        .user-pin-wrap {
+            background: transparent;
+            border: 0;
+        }
+        .user-dot-halo {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: rgba(25, 169, 232, 0.22);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .user-dot-ring {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: var(--white);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 8px rgba(16, 24, 32, 0.24);
+        }
+        .user-dot-core {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--blue);
+        }
+
+        .dest-croissant-pin {
+            width: 44px;
+            height: 52px;
+            filter: drop-shadow(0 6px 12px rgba(255, 159, 28, 0.45));
+        }
+
+        .leaflet-popup-content-wrapper {
+            border-radius: 20px !important;
+            padding: 0 !important;
+            box-shadow: 0 12px 30px rgba(16, 24, 32, 0.22) !important;
+            overflow: hidden;
+        }
+        .leaflet-popup-content {
+            margin: 0 !important;
+            width: 246px !important;
+            font-family: var(--font-body) !important;
+        }
+        .leaflet-popup-close-button {
+            top: 10px !important;
+            right: 10px !important;
+            width: 26px !important;
+            height: 26px !important;
+            border-radius: 50% !important;
+            background: #F1F5F7 !important;
+            color: var(--muted) !important;
+            font-size: 16px !important;
+            line-height: 24px !important;
+            text-align: center !important;
+            padding: 0 !important;
+        }
+        .leaflet-popup-tip {
+            box-shadow: 0 6px 14px rgba(16, 24, 32, 0.16) !important;
+        }
+
+        .popup-card {
+            padding: 14px 14px 13px;
+            background: var(--white);
+        }
+        .popup-title {
+            font-family: var(--font-display);
+            font-size: 21px;
+            line-height: 1.08;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: var(--blue-deep);
+            margin: 0 26px 4px 0;
+        }
+        .popup-address {
+            font-size: 11.5px;
+            color: var(--muted);
+            margin-bottom: 10px;
+            line-height: 1.35;
+        }
+        .popup-items {
+            list-style: none;
+            margin: 0 0 12px;
+            padding: 0;
+            max-height: 108px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .popup-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            background: #F6FAFC;
+            border: 1px solid #E3EEF3;
+            border-radius: 10px;
+            padding: 6px 8px;
+            font-size: 11.5px;
+        }
+        .popup-item-name {
+            color: var(--ink);
+            font-weight: 500;
+            line-height: 1.25;
+        }
+        .popup-item-meta {
+            display: block;
+            color: var(--muted);
+            font-size: 10px;
+            margin-top: 2px;
+        }
+        .popup-price {
+            flex-shrink: 0;
+            background: var(--blue-pale);
+            color: var(--blue-deep);
+            font-weight: 700;
+            font-size: 11px;
+            padding: 3px 7px;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        .popup-empty {
+            font-size: 11.5px;
+            color: var(--muted);
+            padding: 6px 0;
+        }
+
+        .popup-route-btn {
+            width: 100%;
+            height: 40px;
+            border: 0;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #FF5569 0%, #EF4358 55%, #D92D45 100%);
+            color: var(--white);
+            font-family: var(--font-body);
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            cursor: pointer;
+            box-shadow: 0 5px 14px rgba(239, 67, 88, 0.36);
+            transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+        }
+        .popup-route-btn:hover {
+            filter: brightness(1.04);
+            box-shadow: 0 7px 18px rgba(239, 67, 88, 0.44);
+        }
+        .popup-route-btn:active {
+            transform: scale(0.97);
+        }
+        .popup-route-btn svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+        }
+    </style>
+</head>
+<body>
+    <script>
+        if (new URLSearchParams(location.search).get('embedded') === '1') {
+            document.body.classList.add('embedded');
+        }
+    </script>
+
+    <a href="/" class="top-home-btn">‹ На главную</a>
+
+    <div id="map"></div>
+
+    <div class="map-fabs" id="map-fabs">
+        <button class="fab-btn fab-white" id="locate-btn" title="Моё местоположение" aria-label="Моё местоположение">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+            </svg>
+        </button>
+        <button class="fab-btn" id="fit-all-btn" title="Показать все пекарни" aria-label="Показать все пекарни">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+        </button>
+    </div>
+
+    <section class="bottom-sheet" id="bottom-sheet">
+        <div class="search-pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"></circle>
+                <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+            </svg>
+            <input type="text" id="search-input" placeholder="Поиск выпечки или пекарни" autocomplete="off" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="4" y1="6" x2="20" y2="6"></line>
+                <circle cx="9" cy="6" r="2" fill="#FFFFFF"></circle>
+                <line x1="4" y1="12" x2="20" y2="12"></line>
+                <circle cx="15" cy="12" r="2" fill="#FFFFFF"></circle>
+                <line x1="4" y1="18" x2="20" y2="18"></line>
+                <circle cx="11" cy="18" r="2" fill="#FFFFFF"></circle>
+            </svg>
+        </div>
+
+        <div class="sheet-header-row">
+            <h2 id="status-text">Ищем пекарни рядом...</h2>
+            <button class="clear-route-pill" id="clear-route-btn">✕ Сбросить</button>
+        </div>
+
+        <div class="bakery-picker" id="bakery-picker"></div>
+    </section>
+
+    <script src="/leaflet/leaflet.js"></script>
+    <script src="/routing/leaflet-routing-machine.js"></script>
+    <script>
+        const map = L.map('map', { zoomControl: true }).setView([59.969, 30.314], 14);
+
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '© OpenStreetMap'
+        }).addTo(map);
+
+        let markersLayer = L.layerGroup().addTo(map);
+        let userLocation = null;
+        let userMarker = null;
+        let routingControl = null;
+        let destMarker = null;
+        let activeBakeryId = null;
+        let bakeryMarkers = {};
+        let currentBakeries = [];
+
+        const searchInput = document.getElementById('search-input');
+        const statusText = document.getElementById('status-text');
+        const locateBtn = document.getElementById('locate-btn');
+        const fitAllBtn = document.getElementById('fit-all-btn');
+        const clearRouteBtn = document.getElementById('clear-route-btn');
+        const bakeryPicker = document.getElementById('bakery-picker');
+        const bottomSheet = document.getElementById('bottom-sheet');
+
+        function syncSheetHeight() {
+            const h = bottomSheet.getBoundingClientRect().height || 168;
+            document.documentElement.style.setProperty('--sheet-height', `${Math.ceil(h)}px`);
+        }
+
+        function escapeHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, (ch) => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[ch]));
+        }
+
+        function pluralBakery(n) {
+            const mod10 = n % 10;
+            const mod100 = n % 100;
+            if (mod10 === 1 && mod100 !== 11) return 'пекарня';
+            if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'пекарни';
+            return 'пекарен';
+        }
+
+        function foundLabel(n) {
+            if (n === 0) return 'По вашему запросу ничего не найдено';
+            const verb = (n % 10 === 1 && n % 100 !== 11) ? 'Обнаружена' : 'Обнаружено';
+            return `${verb} ${n} ${pluralBakery(n)}, выбирай какую настигнем!`;
+        }
+
+        function createPinIcon(isActive) {
+            const fill = isActive ? '#9B2CE8' : '#EF4358';
+            return L.divIcon({
+                className: 'bakery-pin-wrap',
+                html: `<svg class="bakery-pin ${isActive ? 'active' : ''}" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M18 2C9.163 2 2 9.163 2 18C2 28.6 18 42 18 42C18 42 34 28.6 34 18C34 9.163 26.837 2 18 2Z" fill="${fill}" stroke="#FFFFFF" stroke-width="2.5"/>
+                    <circle cx="18" cy="17.5" r="6.5" fill="#FFFFFF"/>
+                </svg>`,
+                iconSize: [34, 42],
+                iconAnchor: [17, 40],
+                popupAnchor: [0, -36]
+            });
+        }
+
+        function createDestCroissantIcon() {
+            return L.divIcon({
+                className: 'bakery-pin-wrap',
+                html: `<svg class="dest-croissant-pin" viewBox="0 0 48 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M24 3C12.402 3 3 12.402 3 24C3 38.2 24 53 24 53C24 53 45 38.2 45 24C45 12.402 35.598 3 24 3Z" fill="#FFFFFF" stroke="#FFCC66" stroke-width="2"/>
+                    <circle cx="24" cy="23" r="15" fill="#FFB340"/>
+                    <text x="24" y="29" text-anchor="middle" font-size="18">🥐</text>
+                </svg>`,
+                iconSize: [44, 52],
+                iconAnchor: [22, 50],
+                popupAnchor: [0, -44]
+            });
+        }
+
+        function setUserLocation(lat, lng, label = 'Вы здесь') {
+            userLocation = L.latLng(lat, lng);
+            if (userMarker) {
+                userMarker.setLatLng(userLocation).setPopupContent(label);
+            } else {
+                const userIcon = L.divIcon({
+                    className: 'user-pin-wrap',
+                    html: '<div class="user-dot-halo"><div class="user-dot-ring"><div class="user-dot-core"></div></div></div>',
+                    iconSize: [44, 44],
+                    iconAnchor: [22, 22]
+                });
+                userMarker = L.marker(userLocation, { icon: userIcon, zIndexOffset: 500 }).addTo(map).bindPopup(label);
+            }
+        }
+
+        function requestBrowserLocation() {
+            if (!navigator.geolocation) return;
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    setUserLocation(pos.coords.latitude, pos.coords.longitude, 'Ваша геопозиция');
+                    if (!routingControl) map.setView(userLocation, 14);
+                },
+                () => {},
+                { enableHighAccuracy: true, timeout: 7000 }
+            );
+        }
+
+        map.on('click', (e) => {
+            setUserLocation(e.latlng.lat, e.latlng.lng, 'Точка отправления');
+        });
+
+        locateBtn.addEventListener('click', requestBrowserLocation);
+
+        fitAllBtn.addEventListener('click', () => {
+            if (markersLayer.getLayers().length > 0) {
+                const group = new L.featureGroup(markersLayer.getLayers());
+                map.fitBounds(group.getBounds(), {
+                    paddingTopLeft: [28, 36],
+                    paddingBottomRight: [28, (bottomSheet.getBoundingClientRect().height || 170) + 28]
+                });
+            }
+        });
+
+        function highlightBakery(id) {
+            activeBakeryId = id;
+            Object.entries(bakeryMarkers).forEach(([bid, marker]) => {
+                marker.setIcon(createPinIcon(Number(bid) === Number(id)));
+            });
+            bakeryPicker.querySelectorAll('.bakery-chip').forEach((btn) => {
+                btn.classList.toggle('active', Number(btn.dataset.id) === Number(id));
+            });
+        }
+
+        function focusBakery(id) {
+            const marker = bakeryMarkers[id];
+            if (!marker) return;
+            highlightBakery(id);
+            const ll = marker.getLatLng();
+            const offsetPx = (bottomSheet.getBoundingClientRect().height || 170) * 0.35;
+            map.setView(ll, Math.max(map.getZoom(), 15), { animate: true });
+            setTimeout(() => {
+                map.panBy([0, offsetPx], { animate: true });
+                marker.openPopup();
+            }, 180);
+        }
+
+        function renderBakeryPicker(bakeries) {
+            bakeryPicker.innerHTML = '';
+            bakeries.forEach((b) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'bakery-chip' + (Number(b.id) === Number(activeBakeryId) ? ' active' : '');
+                btn.dataset.id = b.id;
+                btn.textContent = b.name;
+                btn.addEventListener('click', () => focusBakery(b.id));
+                bakeryPicker.appendChild(btn);
+            });
+            syncSheetHeight();
+        }
+
+        window.buildRouteTo = function(destLat, destLng, bakeryName, bakeryId) {
+            if (!userLocation) {
+                alert('Сначала разрешите геопозицию или нажмите на любое место карты, откуда построить маршрут.');
+                return;
+            }
+
+            if (routingControl) {
+                map.removeControl(routingControl);
+                routingControl = null;
+            }
+            if (destMarker) {
+                map.removeLayer(destMarker);
+                destMarker = null;
+            }
+
+            routingControl = L.Routing.control({
+                waypoints: [
+                    userLocation,
+                    L.latLng(destLat, destLng)
+                ],
+                routeWhileDragging: false,
+                addWaypoints: false,
+                draggableWaypoints: false,
+                fitSelectedRoutes: false,
+                showAlternatives: false,
+                lineOptions: {
+                    styles: [
+                        { color: '#087EAD', opacity: 0.25, weight: 11 },
+                        { color: '#19A9E8', opacity: 1, weight: 6 }
+                    ]
+                },
+                createMarker: function() { return null; }
+            }).addTo(map);
+
+            destMarker = L.marker([destLat, destLng], {
+                icon: createDestCroissantIcon(),
+                zIndexOffset: 700
+            }).addTo(map);
+
+            highlightBakery(bakeryId);
+            clearRouteBtn.style.display = 'inline-flex';
+            statusText.textContent = 'Веду тебя за вкусненьким!';
+            map.closePopup();
+
+            const bounds = L.latLngBounds([userLocation, [destLat, destLng]]);
+            map.fitBounds(bounds, {
+                paddingTopLeft: [44, 56],
+                paddingBottomRight: [44, (bottomSheet.getBoundingClientRect().height || 170) + 48]
+            });
+            syncSheetHeight();
+        };
+
+        clearRouteBtn.addEventListener('click', () => {
+            if (routingControl) {
+                map.removeControl(routingControl);
+                routingControl = null;
+            }
+            if (destMarker) {
+                map.removeLayer(destMarker);
+                destMarker = null;
+            }
+            clearRouteBtn.style.display = 'none';
+            statusText.textContent = foundLabel(currentBakeries.length);
+            syncSheetHeight();
+        });
+
+        async function searchBakeries() {
+            const query = searchInput.value.trim();
+            if (!routingControl) {
+                statusText.textContent = 'Ищем пекарни...';
+            }
+
+            const params = new URLSearchParams({ q: query });
+            const res = await fetch(`/api/map/search?${params.toString()}`);
+            const bakeries = await res.json();
+            currentBakeries = Array.isArray(bakeries) ? bakeries : [];
+
+            markersLayer.clearLayers();
+            bakeryMarkers = {};
+
+            if (!routingControl) {
+                statusText.textContent = foundLabel(currentBakeries.length);
+            }
+
+            renderBakeryPicker(currentBakeries);
+
+            if (currentBakeries.length === 0) {
+                syncSheetHeight();
+                return;
+            }
+
+            currentBakeries.forEach((b) => {
+                const itemsHtml = b.items && b.items.length > 0
+                    ? b.items.slice(0, 6).map((item) => `
+                        <li class="popup-item">
+                            <span class="popup-item-name">${escapeHtml(item.name)}<span class="popup-item-meta">${item.quantity} шт. · ${escapeHtml(item.updated_at)}</span></span>
+                            <span class="popup-price">${item.price > 0 ? item.price + ' ₽' : '—'}</span>
+                        </li>`).join('')
+                    : '<li class="popup-empty">Сейчас ничего нет в наличии</li>';
+
+                const safeNameAttr = escapeHtml(String(b.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+                const popupContent = `
+                    <div class="popup-card">
+                        <h3 class="popup-title">${escapeHtml(b.name)}</h3>
+                        <div class="popup-address">${escapeHtml(b.address)}</div>
+                        <ul class="popup-items">${itemsHtml}</ul>
+                        <button type="button" class="popup-route-btn" onclick="buildRouteTo(${b.lat}, ${b.lng}, '${safeNameAttr}', ${b.id})">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+                            </svg>
+                            Построить маршрут сюда
+                        </button>
+                    </div>
+                `;
+
+                const marker = L.marker([b.lat, b.lng], {
+                    icon: createPinIcon(Number(b.id) === Number(activeBakeryId))
+                }).bindPopup(popupContent, { maxWidth: 260, closeButton: true });
+
+                marker.on('click', () => highlightBakery(b.id));
+                markersLayer.addLayer(marker);
+                bakeryMarkers[b.id] = marker;
+            });
+
+            if (!routingControl) {
+                const group = new L.featureGroup(markersLayer.getLayers());
+                map.fitBounds(group.getBounds(), {
+                    paddingTopLeft: [28, 36],
+                    paddingBottomRight: [28, (bottomSheet.getBoundingClientRect().height || 170) + 28]
+                });
+            }
+            syncSheetHeight();
+        }
+
+        let searchTimeout = null;
+        searchInput.addEventListener('input', () => {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(searchBakeries, 300);
+        });
+
+        window.addEventListener('resize', syncSheetHeight);
+        syncSheetHeight();
+        requestBrowserLocation();
+        searchBakeries();
+    </script>
+</body>
+</html>
